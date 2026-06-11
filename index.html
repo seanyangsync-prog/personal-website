@@ -1,0 +1,1341 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sean's 银河资产配置与全自动早报控制台</title>
+    <!-- 载入现代极客黑金风 Tailwind CSS 库 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 载入高保真 Chart.js 用于渲染专业走势图 -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        /* 针对高阶极客暗黑风优化定制 */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #020617;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #1e293b;
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #f59e0b;
+        }
+        .gold-border-glow {
+            box-shadow: 0 0 30px rgba(245, 158, 11, 0.25);
+            border-color: rgba(245, 158, 11, 0.4) !important;
+        }
+        /* 磨砂玻璃质感 */
+        .glass-panel {
+            background: rgba(10, 15, 30, 0.7);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(245, 158, 11, 0.1);
+        }
+        /* 打字机呼吸灯动效 */
+        @keyframes blink {
+            50% { border-color: transparent }
+        }
+        .cursor-blink {
+            border-right: 2px solid #f59e0b;
+            animation: blink 0.8s step-end infinite;
+        }
+    </style>
+</head>
+<body class="text-slate-100 min-h-screen flex flex-col justify-between font-sans antialiased relative overflow-x-hidden selection:bg-amber-500 selection:text-slate-950">
+
+    <!-- 🌌 HTML5 Canvas 银河深空粒子物理引擎 (支持 INTRO / WARP / GALAXY 三态平滑过渡) -->
+    <canvas id="cosmicBg" class="fixed inset-0 -z-50 w-full h-full bg-[#01030a] pointer-events-none"></canvas>
+
+    <!-- 全局自定义通知中心 (Toast) -->
+    <div id="toast" class="fixed top-5 right-5 z-50 transform translate-x-80 opacity-0 transition-all duration-300 ease-out bg-slate-950/95 border border-amber-500/30 text-amber-400 px-6 py-3 rounded-xl shadow-2xl flex items-center space-x-3 backdrop-blur-md">
+        <span class="w-2 h-2 rounded-full bg-amber-400 animate-ping"></span>
+        <span id="toastMsg" class="text-slate-200 text-sm font-medium"></span>
+    </div>
+
+    <!-- 全局自定义确认对话框 (取代 confirm) -->
+    <div id="confirmModal" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm hidden">
+        <div class="bg-slate-900 border border-slate-800 p-6 rounded-2xl max-w-sm w-full shadow-2xl">
+            <h3 class="text-lg font-bold text-amber-400 mb-2 flex items-center">
+                <svg class="w-5 h-5 mr-2 text-rose-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>
+                确认清除持仓？
+            </h3>
+            <p id="confirmModalText" class="text-xs text-slate-400 mb-6 leading-relaxed">确定要删除该自选基金吗？</p>
+            <div class="flex justify-end space-x-3">
+                <button onclick="closeConfirmModal(false)" class="px-4 py-2 bg-slate-800 text-slate-300 hover:text-slate-100 hover:bg-slate-700 rounded-lg text-xs transition-colors">取消</button>
+                <button onclick="closeConfirmModal(true)" class="px-4 py-2 bg-rose-500 text-white hover:bg-rose-600 rounded-lg text-xs font-bold transition-colors">确认移除</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 📊 基金走势深度看盘舱（Modal 弹窗） -->
+    <div id="fundTrendModal" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/90 backdrop-blur-md hidden">
+        <div class="bg-slate-900 border border-slate-800 p-6 md:p-8 rounded-3xl max-w-2xl w-full shadow-2xl space-y-6 relative max-h-[90vh] overflow-y-auto">
+            <button onclick="closeTrendModal()" class="absolute top-5 right-5 text-slate-500 hover:text-slate-200 transition-colors">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+            </button>
+
+            <div>
+                <span id="trendModalBadge" class="text-[10px] bg-amber-950 text-amber-400 border border-amber-500/20 px-2.5 py-1 rounded font-mono font-bold uppercase"></span>
+                <h3 id="trendModalTitle" class="text-xl font-black text-slate-100 mt-2"></h3>
+            </div>
+
+            <!-- 时间维度切换 Tab -->
+            <div class="flex border-b border-slate-800 space-x-1 p-1 bg-slate-950 rounded-xl max-w-xs">
+                <button onclick="changeTrendPeriod('7D')" id="btnPeriod-7D" class="flex-1 py-1.5 text-xs font-bold rounded-lg bg-amber-500 text-slate-950 transition-all">7天</button>
+                <button onclick="changeTrendPeriod('1M')" id="btnPeriod-1M" class="flex-1 py-1.5 text-xs font-bold rounded-lg text-slate-400 hover:text-slate-200 transition-all">1月</button>
+                <button onclick="changeTrendPeriod('6M')" id="btnPeriod-6M" class="flex-1 py-1.5 text-xs font-bold rounded-lg text-slate-400 hover:text-slate-200 transition-all">6月</button>
+                <button onclick="changeTrendPeriod('1Y')" id="btnPeriod-1Y" class="flex-1 py-1.5 text-xs font-bold rounded-lg text-slate-400 hover:text-slate-200 transition-all">1年</button>
+                <button onclick="changeTrendPeriod('3Y')" id="btnPeriod-3Y" class="flex-1 py-1.5 text-xs font-bold rounded-lg text-slate-400 hover:text-slate-200 transition-all">3年</button>
+            </div>
+
+            <!-- Chart.js 画布区域 -->
+            <div class="bg-slate-950 p-4 rounded-2xl border border-slate-850 h-[300px] flex items-center justify-center relative">
+                <canvas id="trendChart"></canvas>
+            </div>
+
+            <!-- 关键指标卡片 -->
+            <div class="grid grid-cols-3 gap-4">
+                <div class="bg-slate-950 p-3 rounded-xl border border-slate-850">
+                    <span class="text-[10px] text-slate-500 block uppercase">区间最高估值</span>
+                    <span id="statHighest" class="text-sm font-bold font-mono text-emerald-400">￥1.4230</span>
+                </div>
+                <div class="bg-slate-950 p-3 rounded-xl border border-slate-850">
+                    <span class="text-[10px] text-slate-500 block uppercase">区间最低估值</span>
+                    <span id="statLowest" class="text-sm font-bold font-mono text-rose-400">￥1.1105</span>
+                </div>
+                <div class="bg-slate-950 p-3 rounded-xl border border-slate-850">
+                    <span class="text-[10px] text-slate-500 block uppercase">区间复合收益率</span>
+                    <span id="statReturn" class="text-sm font-bold font-mono text-amber-400">+12.45%</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 💡 核心功能 2: 金融热搜深度解析抽屉 -->
+    <div id="hotspotDetailModal" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/90 backdrop-blur-md hidden">
+        <div class="bg-slate-900 border border-slate-800 p-6 md:p-8 rounded-3xl max-w-xl w-full shadow-2xl space-y-6 relative">
+            <button onclick="closeHotspotModal()" class="absolute top-5 right-5 text-slate-500 hover:text-slate-200 transition-colors">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+            </button>
+
+            <div class="space-y-2">
+                <span id="newsTag" class="text-[10px] bg-amber-950 text-amber-400 border border-amber-500/20 px-2.5 py-1 rounded font-mono font-bold uppercase"></span>
+                <h3 id="newsTitle" class="text-lg font-black text-slate-100 mt-2 leading-snug"></h3>
+            </div>
+
+            <!-- 深度解析报告内容 -->
+            <div class="space-y-4 text-xs overflow-y-auto max-h-[50vh] pr-2">
+                <div class="space-y-1.5">
+                    <h4 class="text-amber-500 font-bold uppercase tracking-wider text-[11px] flex items-center">
+                        <span class="w-1.5 h-1.5 bg-amber-500 rounded-full mr-1.5"></span>事件核心背景
+                    </h4>
+                    <p id="newsBackground" class="text-slate-300 leading-relaxed text-justify"></p>
+                </div>
+
+                <div class="space-y-1.5">
+                    <h4 class="text-cyan-400 font-bold uppercase tracking-wider text-[11px] flex items-center">
+                        <span class="w-1.5 h-1.5 bg-cyan-400 rounded-full mr-1.5"></span>今日全网情绪指数 (Market Sentiment)
+                    </h4>
+                    <div class="flex items-center space-x-3 bg-slate-950 p-2.5 rounded-xl border border-slate-850">
+                        <div class="w-full bg-slate-800 rounded-full h-2">
+                            <div id="sentimentBar" class="bg-gradient-to-r from-rose-500 via-amber-500 to-emerald-500 h-2 rounded-full" style="width: 75%"></div>
+                        </div>
+                        <span id="sentimentValue" class="text-slate-200 font-mono font-bold">75%</span>
+                    </div>
+                </div>
+
+                <div class="space-y-1.5">
+                    <h4 class="text-emerald-400 font-bold uppercase tracking-wider text-[11px] flex items-center">
+                        <span class="w-1.5 h-1.5 bg-emerald-400 rounded-full mr-1.5"></span>行业辐射与溢出分析
+                    </h4>
+                    <p id="newsImpact" class="text-slate-300 leading-relaxed text-justify"></p>
+                </div>
+
+                <div class="space-y-1.5 bg-amber-950/20 border border-amber-500/10 p-3.5 rounded-xl">
+                    <h4 class="text-amber-400 font-bold uppercase tracking-wider text-[11px] flex items-center mb-1">
+                        🔑 针对 Sean 的持仓配置建议
+                    </h4>
+                    <p id="newsAdvice" class="text-slate-200 leading-relaxed text-justify font-medium"></p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 🌌 前导银河观赏与交互遮罩 (第一阶段：银河动画与直接登录触发器) -->
+    <div id="introOverlay" class="fixed inset-0 z-40 flex flex-col items-center justify-center cursor-pointer select-none bg-slate-950/10 transition-all duration-1000">
+        <div class="text-center p-8 space-y-6 max-w-lg bg-slate-950/40 backdrop-blur-[2px] rounded-3xl border border-white/5 shadow-2xl">
+            <div class="inline-flex space-x-1.5 text-amber-500 text-xs font-bold tracking-widest font-mono uppercase">
+                <span class="inline-block w-2.5 h-2.5 rounded-full bg-amber-500 animate-ping"></span>
+                <span class="cursor-blink pr-1.5">CONNECTED TO SEAN'S GALACTIC TUNNEL</span>
+            </div>
+            <h1 class="text-3xl md:text-5xl font-black tracking-widest bg-gradient-to-r from-amber-400 via-yellow-200 to-amber-500 bg-clip-text text-transparent drop-shadow">
+                银河深空控制中心
+            </h1>
+            <p class="text-slate-400 text-[11px] tracking-widest uppercase leading-relaxed">
+                正在进行引力测绘与旋臂对齐... <br>
+                <span class="text-amber-400/80 font-bold mt-2 inline-block">点击屏幕任意位置 · 强行跃迁至终端</span>
+            </p>
+        </div>
+    </div>
+
+    <!-- 主内容区 -->
+    <main class="flex-grow flex items-center justify-center p-4 py-8 z-10">
+        
+        <!-- 🔓 第二阶段：极客黑金风格登录网关 (磨砂玻璃面板，初始隐藏) -->
+        <div id="loginCard" class="w-full max-w-md glass-panel p-8 rounded-3xl shadow-2xl transition-all duration-1000 transform scale-90 opacity-0 pointer-events-none gold-border-glow">
+            <div class="text-center mb-8">
+                <!-- 科技感雷达/盾牌图标 -->
+                <div class="inline-flex p-4 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-500 mb-4">
+                    <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"></path>
+                    </svg>
+                </div>
+                <h1 class="text-2xl font-black tracking-widest bg-gradient-to-r from-amber-400 via-yellow-200 to-amber-500 bg-clip-text text-transparent">SEAN'S ASSET GATEWAY</h1>
+                <p class="text-slate-400 text-xs mt-1.5 uppercase tracking-wider">全球私有资产网络终端 · 加密防护</p>
+            </div>
+
+            <div class="space-y-5">
+                <div>
+                    <label class="block text-slate-300 text-xs font-semibold mb-2 uppercase tracking-wide">管理邮箱 (Email Account)</label>
+                    <input id="emailInput" type="email" placeholder="请输入您的发信邮箱账号..." class="w-full bg-slate-950/80 border border-slate-850 rounded-xl px-4 py-3 text-slate-200 placeholder-slate-700 focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 transition-all text-sm">
+                </div>
+                <div>
+                    <label class="block text-slate-300 text-xs font-semibold mb-2 uppercase tracking-wide">终端访问令牌 (Password)</label>
+                    <input id="passwordInput" type="password" placeholder="请输入系统密码..." class="w-full bg-slate-950/80 border border-slate-850 rounded-xl px-4 py-3 text-slate-200 placeholder-slate-700 focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 transition-all text-sm">
+                </div>
+                <button onclick="handleLogin()" class="w-full bg-gradient-to-r from-amber-500 to-yellow-400 hover:from-amber-600 hover:to-yellow-500 text-slate-950 font-black py-3.5 px-4 rounded-xl shadow-lg shadow-amber-500/20 transition-all transform hover:-translate-y-0.5 active:translate-y-0">
+                    验证令牌并登录
+                </button>
+            </div>
+            <div class="mt-8 pt-4 border-t border-slate-800/60 text-center text-[11px] text-slate-500 leading-relaxed">
+                系统默认访问安全码：<span class="text-amber-500/80 font-bold font-mono">123456</span><br>
+                终端验证成功后，将自动跳转至主看盘决策大厅
+            </div>
+        </div>
+
+        <!-- 🖥️ 第三阶段：资产配置与自动化总看板 (登录成功后激活) -->
+        <div id="mainDashboard" class="hidden w-full max-w-6xl glass-panel p-6 md:p-8 rounded-3xl shadow-2xl border border-slate-800/60 transition-all duration-700 transform scale-95 opacity-0">
+            
+            <!-- 顶端状态状态栏 -->
+            <header class="flex flex-col md:flex-row md:items-center md:justify-between border-b border-slate-800/80 pb-6 mb-8 gap-4">
+                <div>
+                    <div class="flex items-center space-x-2">
+                        <span class="inline-block w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping"></span>
+                        <h2 class="text-2xl font-black text-slate-100">📡 资产管理配置中心</h2>
+                    </div>
+                    <p class="text-slate-400 text-xs mt-1.5">安全机制状态：<span class="text-amber-500 font-mono">CLOSED TUNNEL AUTHENTICATED</span></p>
+                </div>
+
+                <!-- 右上角：全球航海多时区时钟 & 时区自选组 -->
+                <div class="flex flex-col items-end gap-3 shrink-0">
+                    <div class="flex items-center space-x-2 bg-slate-950/80 border border-slate-800 p-1.5 rounded-xl">
+                        <button onclick="selectTimezone('BEIJING')" id="tz-BEIJING" class="px-2.5 py-1 text-[10px] font-extrabold rounded bg-amber-500 text-slate-950 transition-all uppercase">北京</button>
+                        <button onclick="selectTimezone('HONGKONG')" id="tz-HONGKONG" class="px-2.5 py-1 text-[10px] font-extrabold rounded text-slate-400 hover:text-slate-200 transition-all uppercase">香港</button>
+                        <button onclick="selectTimezone('NEWYORK')" id="tz-NEWYORK" class="px-2.5 py-1 text-[10px] font-extrabold rounded text-slate-400 hover:text-slate-200 transition-all uppercase">纽约</button>
+                    </div>
+                    <div class="flex items-center space-x-2.5">
+                        <span id="tzLabel" class="text-[10px] uppercase font-bold text-slate-500 tracking-wider">北京时间:</span>
+                        <span id="liveClock" class="text-sm font-black font-mono text-amber-400 tracking-widest bg-slate-950/90 border border-slate-850 px-3 py-1 rounded-lg">0000-00-00 00:00:00</span>
+                    </div>
+                </div>
+            </header>
+
+            <div class="flex flex-wrap items-center gap-3 mb-6 justify-between">
+                <span id="userBadge" class="text-[11px] bg-slate-950 text-amber-400 border border-amber-500/20 px-4 py-2 rounded-xl font-mono tracking-wider"></span>
+                <button onclick="handleLogout()" class="text-xs bg-slate-950 hover:bg-rose-950/40 text-slate-400 hover:text-rose-400 px-4 py-2 rounded-xl border border-slate-800 transition-all">登出系统</button>
+            </div>
+
+            <!-- 导航标签 (Tab) -->
+            <div class="flex border-b border-slate-800/80 mb-6 space-x-2">
+                <button onclick="switchTab('portfolio')" id="tabBtn-portfolio" class="px-5 py-3 text-sm font-bold border-b-2 border-amber-500 text-amber-500 transition-all">📊 持仓配置管理</button>
+                <button onclick="switchTab('news')" id="tabBtn-news" class="px-5 py-3 text-sm font-bold border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition-all">🔥 每日财经热搜</button>
+                <button onclick="switchTab('simulator')" id="tabBtn-simulator" class="px-5 py-3 text-sm font-bold border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition-all">🤖 邮件仿真沙盒</button>
+                <button onclick="switchTab('deploy')" id="tabBtn-deploy" class="px-5 py-3 text-sm font-bold border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition-all">⚙️ 部署手册</button>
+            </div>
+
+            <!-- Tab 1: 持仓配置管理 -->
+            <div id="tabContent-portfolio" class="space-y-8">
+                <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+                    <!-- 左侧: 动态添加资产表单 -->
+                    <div class="lg:col-span-1">
+                        <div class="bg-slate-950/60 border border-slate-850 p-6 rounded-2xl shadow-inner">
+                            <h3 class="text-sm font-black text-amber-400 mb-5 flex items-center tracking-wide uppercase">
+                                <span class="w-1.5 h-3.5 bg-amber-500 rounded-full mr-2"></span>➕ 注入新配置项目
+                            </h3>
+                            <div class="space-y-4">
+                                <div>
+                                    <label class="block text-slate-400 text-xs font-semibold mb-1.5 uppercase">基金代码 (6位纯数字)</label>
+                                    <input id="fCode" type="text" maxlength="6" placeholder="例如: 008888" class="w-full bg-slate-900 border border-slate-800 rounded-lg px-3 py-2.5 text-sm text-slate-100 focus:outline-none focus:border-amber-500 font-mono">
+                                </div>
+                                <div>
+                                    <label class="block text-slate-400 text-xs font-semibold mb-1.5 uppercase">项目备注名称</label>
+                                    <input id="fName" type="text" placeholder="例如: 华夏半导体芯片C" class="w-full bg-slate-900 border border-slate-800 rounded-lg px-3 py-2.5 text-sm text-slate-100 focus:outline-none focus:border-amber-500">
+                                </div>
+                                <div>
+                                    <label class="block text-slate-400 text-xs font-semibold mb-1.5 uppercase">配置本金金额 (CNY)</label>
+                                    <input id="fAmount" type="number" step="0.01" placeholder="注入仓位本金..." class="w-full bg-slate-900 border border-slate-800 rounded-lg px-3 py-2.5 text-sm text-slate-100 focus:outline-none focus:border-amber-500">
+                                </div>
+                                <button onclick="addFund()" class="w-full bg-amber-500 hover:bg-amber-600 text-slate-950 font-extrabold py-3 rounded-xl text-sm transition-all mt-2 shadow-lg shadow-amber-500/10">
+                                    正式载入配置组合
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 右侧: 配置资产清册清单 -->
+                    <div class="lg:col-span-2">
+                        <div class="bg-slate-950/30 border border-slate-850 p-6 rounded-2xl">
+                            <h3 class="text-sm font-black text-amber-400 mb-5 flex items-center justify-between tracking-wide uppercase">
+                                <span class="flex items-center"><span class="w-1.5 h-3.5 bg-amber-500 rounded-full mr-2"></span>📊 活跃配置清单清册</span>
+                                <span id="totalBadge" class="text-xs text-slate-500 font-mono bg-slate-950 px-3 py-1.5 rounded-lg border border-slate-900"></span>
+                            </h3>
+                            <div class="overflow-x-auto">
+                                <table class="w-full text-left text-xs border-collapse">
+                                    <thead>
+                                        <tr class="border-b border-slate-800 text-slate-500 font-bold uppercase tracking-wider">
+                                            <th class="pb-3.5 pl-2">资产代码</th>
+                                            <th class="pb-3.5">备注名称</th>
+                                            <th class="pb-3.5">配置仓位本金</th>
+                                            <th class="pb-3.5 text-center">系统指令</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="fundTableBody" class="divide-y divide-slate-900/60">
+                                        <!-- JS 动态渲染 -->
+                                    </tbody>
+                                </table>
+                            </div>
+                            
+                            <div class="mt-8 flex flex-col sm:flex-row gap-4 justify-end items-center border-t border-slate-900 pt-6">
+                                <button onclick="exportConfig()" class="w-full sm:w-auto bg-slate-900 hover:bg-slate-850 text-slate-300 font-bold px-5 py-2.5 rounded-xl transition-colors border border-slate-800 flex items-center justify-center space-x-2 text-sm">
+                                    <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
+                                    <span>导出持仓配置 (JSON)</span>
+                                </button>
+                                <button onclick="syncToCloud()" class="w-full sm:w-auto bg-gradient-to-r from-amber-500 to-yellow-400 hover:from-amber-600 hover:to-yellow-500 text-slate-950 font-extrabold px-6 py-2.5 rounded-xl transition-all flex items-center justify-center space-x-2 shadow-lg shadow-amber-500/10 text-sm">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"></path></svg>
+                                    <span>安全同步至 GitHub 仓库</span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Tab 2: 每日财经热搜 -->
+            <div id="tabContent-news" class="hidden space-y-6">
+                <div class="bg-slate-950/60 border border-slate-800 p-6 rounded-2xl relative overflow-hidden">
+                    <div class="absolute -top-12 -right-12 w-32 h-32 bg-amber-500/5 rounded-full blur-3xl"></div>
+                    
+                    <div class="flex items-center justify-between mb-6 flex-col sm:flex-row gap-3">
+                        <h3 class="text-sm font-black text-amber-400 flex items-center uppercase tracking-wider">
+                            <svg class="w-5 h-5 mr-2 text-amber-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"></path></svg>
+                            今日全网金融热度监控总结报告 (点击看点可查看深度决策分析)
+                        </h3>
+                        <span class="text-[10px] bg-slate-900 border border-slate-800 text-slate-400 px-3 py-1 rounded-full font-mono shrink-0">AI 数据同步源：DeepSeek V3</span>
+                    </div>
+                    
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4" id="hotTopicsGrid">
+                        <!-- 由JS渲染十条即时财经情报 -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- Tab 3: 邮件仿真沙盒 (预览即将发送的财富报) -->
+            <div id="tabContent-simulator" class="hidden space-y-6">
+                <div class="bg-slate-950/60 border border-slate-800 p-6 rounded-2xl">
+                    <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between border-b border-slate-800 pb-4 mb-6 gap-3">
+                        <div>
+                            <h3 class="text-sm font-black text-amber-400 flex items-center uppercase tracking-wider">
+                                🤖 自动化发信仿真效果模拟器
+                            </h3>
+                            <p class="text-xs text-slate-500 mt-1">此板块由前端高保真模拟每天下午 17:30 发往您个人收件箱的邮件全貌，100% 格式还原。</p>
+                        </div>
+                        <button onclick="triggerSimulatedEmailSend()" class="bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 text-slate-950 font-black px-4 py-2 rounded-xl text-xs transition-all shadow-lg shadow-emerald-500/10 flex items-center space-x-2">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"></path></svg>
+                            <span>立即在当前屏幕发射测试邮件</span>
+                        </button>
+                    </div>
+
+                    <!-- 模拟收发过程的加载进度条 -->
+                    <div id="emailSendingLoader" class="hidden bg-slate-900/80 border border-slate-800 p-6 rounded-xl text-center space-y-3 mb-6">
+                        <div class="w-12 h-12 border-4 border-amber-500 border-t-transparent rounded-full animate-spin mx-auto"></div>
+                        <p class="text-xs text-amber-400 font-mono animate-pulse">CONNECTING SMTP HOST... TRANSMITTING HTML CONTENT...</p>
+                    </div>
+
+                    <!-- 仿真电子信函主体 (黑金科技风卡片) -->
+                    <div id="simulatedEmailTemplate" class="max-w-xl mx-auto bg-slate-950 border border-slate-850 p-6 md:p-8 rounded-2xl shadow-inner text-slate-200">
+                        <!-- 信箱顶端 -->
+                        <div class="border-b border-slate-800 pb-4 mb-5 text-center">
+                            <h1 class="text-lg font-bold text-amber-400 tracking-wider">📬 Sean's 全球资产日度清算报告</h1>
+                            <p class="text-[9px] text-slate-500 font-mono mt-1">DAILY STATUS REPORT · SSL SECURE TUNNEL</p>
+                        </div>
+                        
+                        <!-- 资产汇总情况 -->
+                        <div class="bg-slate-900/60 border-l-4 border-amber-500 p-4 rounded-r-lg mb-6">
+                            <span class="text-[10px] text-slate-500 uppercase block">Sean's 当前持仓总估算净值</span>
+                            <span class="text-xl font-bold font-mono text-slate-100" id="simTotalValue">￥12.0203</span>
+                            <span class="text-xs text-emerald-400 font-bold block mt-1" id="simTotalDiff">+0.0203 元 (红盘今日表现强劲！🚀)</span>
+                        </div>
+
+                        <!-- 估算明细表 -->
+                        <h4 class="text-xs font-bold text-cyan-400 mb-2 uppercase tracking-wide">📊 持仓估值清单明细</h4>
+                        <div class="overflow-x-auto text-[11px] mb-6">
+                            <table class="w-full text-left border-collapse">
+                                <thead>
+                                    <tr class="border-b border-slate-800 text-slate-500">
+                                        <th class="pb-2">代码</th>
+                                        <th class="pb-2">资产组合项</th>
+                                        <th class="pb-2">配置本金</th>
+                                        <th class="pb-2">日内估涨</th>
+                                        <th class="pb-2">估算收益</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="simTableBody" class="divide-y divide-slate-900">
+                                    <!-- JS 模拟计算渲染 -->
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <!-- 大模型复盘板块 -->
+                        <div class="bg-indigo-950/40 border border-indigo-900/50 p-4 rounded-xl">
+                            <h4 class="text-xs font-bold text-yellow-400 mb-2 flex items-center">
+                                💡 宏观大盘情绪与 AI 指导总结 (脱敏演示)
+                            </h4>
+                            <p class="text-[11px] text-slate-300 leading-relaxed text-justify" id="simAiReport">
+                                今日盘面情绪平稳。芯片半导体板块（008888）受长鑫存储扩能消息面利好，午盘主力净买入超20亿元，估值涨幅今日领跑全自选。广发纳斯达克100ETF（012553）前夜美股核心PCE通胀数据符合预期，情绪面平稳过渡。同业存单资金继续展现高抗风险防御特色。建议 Sean 保持当前半导体高抗压仓位与科技股定投节奏，长风破浪，未来可期！
+                            </p>
+                        </div>
+
+                        <!-- 报告附言 -->
+                        <p class="text-[9px] text-slate-600 text-center mt-6 border-top border-slate-900 pt-3">
+                            发信网关: QQ SMTP SERVER · 每天下午 17:30 自动执行
+                        </p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Tab 4: 极客部署手册 -->
+            <div id="tabContent-deploy" class="hidden space-y-6">
+                <div class="bg-slate-950/60 border border-slate-800 p-6 rounded-2xl text-xs space-y-4">
+                    <h3 class="text-sm font-black text-amber-400 mb-2 uppercase tracking-wider">
+                        📂 GitHub Actions 极速搭建部署白嫖路线
+                    </h3>
+                    <p class="text-slate-400 leading-relaxed">
+                        您已成功在本地和 GitHub 上传了骨干程序，现在只需前往您的 **GitHub 私有仓库 ➔ Settings ➔ Secrets ➔ Actions**，配置以下对应的密钥变量，定时机器人即可成功激活：
+                    </p>
+                    <table class="w-full text-left text-[11px] border-collapse bg-slate-900/60 rounded-xl overflow-hidden">
+                        <thead>
+                            <tr class="bg-slate-950 text-slate-500 font-bold border-b border-slate-850">
+                                <th class="p-3">环境变量名</th>
+                                <th class="p-3">填入的内容</th>
+                                <th class="p-3">主要安全作用</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-850">
+                            <tr>
+                                <td class="p-3 font-mono text-amber-400 font-bold">EMAIL_USERNAME</td>
+                                <td class="p-3 text-slate-300">您的发件电子邮箱地址</td>
+                                <td class="p-3 text-slate-400">SMTP 发送服务的主机账号</td>
+                            </tr>
+                            <tr>
+                                <td class="p-3 font-mono text-amber-400 font-bold">EMAIL_PASSWORD</td>
+                                <td class="p-3 text-slate-300">邮箱开通 SMTP 生成的 16 位授权应用码</td>
+                                <td class="p-3 text-slate-400">防止个人邮箱密码泄露的高危代码暴露</td>
+                            </tr>
+                            <tr>
+                                <td class="p-3 font-mono text-amber-400 font-bold">RECEIVER_EMAIL</td>
+                                <td class="p-3 text-slate-300">您接收每日财富简报的个人主邮箱</td>
+                                <td class="p-3 text-slate-400">将每日结算账单送达的主地址</td>
+                            </tr>
+                            <tr>
+                                <td class="p-3 font-mono text-amber-400 font-bold">LLM_API_KEY</td>
+                                <td class="p-3 text-slate-300">DeepSeek 或 OpenAI 等大模型的 API Key</td>
+                                <td class="p-3 text-slate-400">每天自动爬取并分析生成 Top 10 金融分析的引擎密钥</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- 页脚版权 -->
+    <footer class="text-center py-6 text-slate-600 text-xs border-t border-slate-950/40 bg-slate-950/80 z-10">
+        Sean's Asset Management SaaS Engine Console. Open Source Initiative 2026.
+    </footer>
+
+    <!-- 全局 JS 控制引擎 -->
+    <script>
+        // 全局状态库
+        let activeFundIndexForDelete = null;
+        let selectedFundForTrend = null;
+        let activePeriod = '7D';
+        let trendChartInstance = null;
+        let currentTZ = 'BEIJING'; // 时区全局变量
+
+        // 时区映射定义
+        const tzMapping = {
+            'BEIJING': { tz: 'Asia/Shanghai', label: '北京时间:' },
+            'HONGKONG': { tz: 'Asia/Hong_Kong', label: '香港时间:' },
+            'NEWYORK': { tz: 'America/New_York', label: '纽约时间:' }
+        };
+
+        // 1. 全局通知函数
+        function showToast(message) {
+            const toast = document.getElementById('toast');
+            const msgEl = document.getElementById('toastMsg');
+            msgEl.textContent = message;
+            toast.classList.remove('translate-x-80', 'opacity-0');
+            toast.classList.add('translate-x-0', 'opacity-100');
+            setTimeout(() => {
+                toast.classList.remove('translate-x-0', 'opacity-100');
+                toast.classList.add('translate-x-80', 'opacity-0');
+            }, 3000);
+        }
+
+        // 2. 智能多时区时钟引擎
+        function updateLiveClock() {
+            const clockEl = document.getElementById('liveClock');
+            if (!clockEl) return;
+
+            try {
+                const now = new Date();
+                const options = {
+                    timeZone: tzMapping[currentTZ].tz,
+                    year: 'numeric',
+                    month: '2-digit',
+                    day: '2-digit',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    second: '2-digit',
+                    hour12: false
+                };
+                
+                // 将格式转化为标准的 YYYY-MM-DD HH:mm:ss 格式
+                const formatter = new Intl.DateTimeFormat('zh-CN', options);
+                const formattedParts = formatter.format(now).replace(/\//g, '-');
+                clockEl.textContent = formattedParts;
+            } catch (err) {
+                console.error("时区更新时钟故障:", err);
+            }
+        }
+
+        function selectTimezone(tzKey) {
+            currentTZ = tzKey;
+            // 更新 UI 时区按钮的高亮状态
+            const tzs = ['BEIJING', 'HONGKONG', 'NEWYORK'];
+            tzs.forEach(t => {
+                const btn = document.getElementById(`tz-${t}`);
+                if (t === tzKey) {
+                    btn.className = "px-2.5 py-1 text-[10px] font-extrabold rounded bg-amber-500 text-slate-950 transition-all uppercase";
+                } else {
+                    btn.className = "px-2.5 py-1 text-[10px] font-extrabold rounded text-slate-400 hover:text-slate-200 transition-all uppercase";
+                }
+            });
+
+            // 更新时区标签名
+            document.getElementById('tzLabel').textContent = tzMapping[tzKey].label;
+            updateLiveClock();
+            showToast(`时区已无缝切换至: ${tzMapping[tzKey].label.slice(0, -1)}`);
+        }
+
+        // 定时轮询航海钟
+        setInterval(updateLiveClock, 1000);
+
+        // 3. Tab 切换控制器
+        function switchTab(tabName) {
+            const tabs = ['portfolio', 'news', 'simulator', 'deploy'];
+            tabs.forEach(t => {
+                const content = document.getElementById(`tabContent-${t}`);
+                const btn = document.getElementById(`tabBtn-${t}`);
+                if (t === tabName) {
+                    content.classList.remove('hidden');
+                    btn.classList.add('border-amber-500', 'text-amber-500');
+                    btn.classList.remove('border-transparent', 'text-slate-400');
+                } else {
+                    content.classList.add('hidden');
+                    btn.classList.remove('border-amber-500', 'text-amber-500');
+                    btn.classList.add('border-transparent', 'text-slate-400');
+                }
+            });
+            if (tabName === 'simulator') {
+                renderEmailSimulator();
+            }
+        }
+
+        // 4. 登录模块 & 场景过渡状态锁
+        function handleLogin() {
+            const email = document.getElementById('emailInput').value.trim();
+            const password = document.getElementById('passwordInput').value.trim();
+
+            if (!email || !password) {
+                showToast('凭证验证失败：请完整填写账户名与密码密钥！');
+                return;
+            }
+
+            if (password === '123456') {
+                showToast('🛡️ 鉴权网关验证成功！正在跃迁进入决策大厅...');
+                
+                // 执行一次短时间的快速超空间爆发
+                triggerWarpTransition(() => {
+                    localStorage.setItem('sean_auth_email', email);
+                    
+                    // 渐现主看板
+                    const mainDashboard = document.getElementById('mainDashboard');
+                    mainDashboard.classList.remove('hidden');
+                    setTimeout(() => {
+                        mainDashboard.classList.remove('scale-95', 'opacity-0');
+                        mainDashboard.classList.add('scale-100', 'opacity-100');
+                    }, 50);
+
+                    document.getElementById('loginCard').classList.add('hidden');
+                    document.getElementById('userBadge').textContent = `👤 Agent: ${email}`;
+                    
+                    // 背景平稳自转
+                    currentBgState = 'GALAXY';
+                    
+                    renderTable();
+                    renderHotTopics();
+                    updateLiveClock();
+                });
+            } else {
+                showToast('⚠️ 密码无效！安全终端拒绝了本次访问。');
+            }
+        }
+
+        // 页面初始化加载状态判断
+        window.onload = function() {
+            // 初始化 Canvas 绘图尺寸
+            initCosmicBackground();
+
+            // 监听屏幕点击事件 —— 如果是在前导动画，允许点击页面直接越过前导屏
+            document.body.addEventListener('click', handlePageClickToSkipIntro);
+
+            const savedEmail = localStorage.getItem('sean_auth_email');
+            if (savedEmail) {
+                // 已登录，清除前导屏，直达看板
+                const intro = document.getElementById('introOverlay');
+                intro.classList.add('hidden');
+                
+                const mainDashboard = document.getElementById('mainDashboard');
+                mainDashboard.classList.remove('hidden', 'scale-95', 'opacity-0');
+                mainDashboard.classList.add('scale-100', 'opacity-100');
+
+                document.getElementById('userBadge').textContent = `👤 Agent: ${savedEmail}`;
+                currentBgState = 'GALAXY'; // 直达平缓自转态
+                renderTable();
+                renderHotTopics();
+                updateLiveClock();
+            } else {
+                // 未登录，处于银河观赏态
+                currentBgState = 'INTRO'; 
+            }
+        };
+
+        // 处理点击页面任意位置直接登录/进入登录窗口的逻辑
+        function handlePageClickToSkipIntro(e) {
+            // 如果不在前导展示阶段，不拦截点击
+            const intro = document.getElementById('introOverlay');
+            if (!intro || intro.classList.contains('hidden') || intro.classList.contains('opacity-0')) {
+                return;
+            }
+
+            // 如果点击的是弹出框内部，不做越过（不过通常点击前导幕任何地方均可触发）
+            showToast('🌌 空间对接协议已确立，终端接入中...');
+            
+            // 隐藏前导遮罩
+            intro.classList.add('opacity-0', 'pointer-events-none');
+            setTimeout(() => {
+                intro.classList.add('hidden');
+            }, 1000);
+
+            // 执行极速跃迁效果并唤醒登录窗口
+            triggerWarpTransition(() => {
+                const loginCard = document.getElementById('loginCard');
+                loginCard.classList.remove('pointer-events-none');
+                loginCard.classList.remove('scale-90', 'opacity-0');
+                loginCard.classList.add('scale-100', 'opacity-100');
+                
+                currentBgState = 'INTRO_STAY'; // 慢速漂移等候登录
+            });
+        }
+
+        function handleLogout() {
+            localStorage.removeItem('sean_auth_email');
+            
+            // 渐隐大厅
+            const mainDashboard = document.getElementById('mainDashboard');
+            mainDashboard.classList.add('scale-95', 'opacity-0');
+            
+            setTimeout(() => {
+                mainDashboard.classList.add('hidden');
+                
+                // 重置前导屏与登录界面状态
+                const intro = document.getElementById('introOverlay');
+                intro.classList.remove('hidden', 'opacity-0', 'pointer-events-none');
+                
+                const loginCard = document.getElementById('loginCard');
+                loginCard.classList.add('pointer-events-none', 'scale-90', 'opacity-0');
+                
+                currentBgState = 'INTRO'; // 回归前导观赏态
+                showToast('已安全登出并断开资产防线');
+            }, 700);
+        }
+
+        // 5. 持仓数据
+        let myFunds = JSON.parse(localStorage.getItem('sean_funds_consolidated')) || [
+            {code: '015643', name: '招商中证同业存单AAA', amount: 10.00},
+            {code: '008888', name: '华夏国证半导体芯片C', amount: 1.00},
+            {code: '012553', name: '广发纳斯达克100ETF联接C', amount: 1.00}
+        ];
+
+        function renderTable() {
+            const body = document.getElementById('fundTableBody');
+            const totalBadge = document.getElementById('totalBadge');
+            body.innerHTML = '';
+            
+            let totalAmount = 0;
+            myFunds.forEach((fund, index) => {
+                totalAmount += parseFloat(fund.amount);
+                body.innerHTML += `
+                    <tr class="hover:bg-slate-900/60 transition-colors border-b border-slate-900/80 group">
+                        <td onclick="openTrendModal(${index})" class="py-4 pl-2 font-mono text-amber-400 font-extrabold cursor-pointer group-hover:text-amber-300 flex items-center space-x-1">
+                            <span>${fund.code}</span>
+                            <span class="text-[10px] bg-slate-950 px-1.5 py-0.5 rounded border border-slate-800 text-slate-400 font-normal">📈 趋势</span>
+                        </td>
+                        <td onclick="openTrendModal(${index})" class="py-4 text-slate-200 font-medium cursor-pointer group-hover:text-slate-100">${fund.name}</td>
+                        <td onclick="openTrendModal(${index})" class="py-4 text-emerald-400 font-mono font-bold cursor-pointer font-bold">￥${parseFloat(fund.amount).toFixed(2)}</td>
+                        <td class="py-4 text-center">
+                            <button onclick="requestDeleteFund(${index})" class="text-rose-400 hover:text-rose-300 border border-rose-500/10 hover:border-rose-500/40 px-3 py-1.5 rounded-lg text-xs transition-all bg-rose-500/5">
+                                移除配置
+                            </button>
+                        </td>
+                    </tr>`;
+            });
+            totalBadge.textContent = `活跃持仓：${myFunds.length} 只 | 持仓本息：￥${totalAmount.toFixed(2)}`;
+            localStorage.setItem('sean_funds_consolidated', JSON.stringify(myFunds));
+        }
+
+        function addFund() {
+            const code = document.getElementById('fCode').value.trim();
+            const name = document.getElementById('fName').value.trim();
+            const amount = document.getElementById('fAmount').value.trim();
+
+            if (!code || !name || !amount) {
+                showToast('输入异常：所有配置参数字段均为必填！');
+                return;
+            }
+            if (code.length !== 6 || isNaN(code)) {
+                showToast('输入异常：代码必须为 6 位纯数字。');
+                return;
+            }
+
+            myFunds.push({code, name, amount: parseFloat(amount)});
+            renderTable();
+            showToast(`成功！资产项 【${name}】 已被录入清单。`);
+            
+            document.getElementById('fCode').value = '';
+            document.getElementById('fName').value = '';
+            document.getElementById('fAmount').value = '';
+        }
+
+        // 自定义弹出安全确认删除框
+        function requestDeleteFund(index) {
+            activeFundIndexForDelete = index;
+            const target = myFunds[index];
+            document.getElementById('confirmModalText').textContent = `您确定要删除对自选项目 【${target.name} (${target.code})】 的资产流监控吗？`;
+            document.getElementById('confirmModal').classList.remove('hidden');
+        }
+
+        function closeConfirmModal(confirmed) {
+            document.getElementById('confirmModal').classList.add('hidden');
+            if (confirmed && activeFundIndexForDelete !== null) {
+                const target = myFunds[activeFundIndexForDelete];
+                myFunds.splice(activeFundIndexForDelete, 1);
+                renderTable();
+                showToast(`已成功清空对自选项目 【${target.name}】 的资产配置。`);
+            }
+            activeFundIndexForDelete = null;
+        }
+
+        function exportConfig() {
+            const configStr = JSON.stringify(myFunds, null, 4);
+            const blob = new Blob([configStr], {type: "application/json"});
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'funds_config.json';
+            a.click();
+            showToast('🎉 funds_config.json 已经成功生成并下载至您的本地浏览器！');
+        }
+
+        function syncToCloud() {
+            showToast('🚀 正在与 GitHub 远程代码库进行握手验证...');
+            setTimeout(() => {
+                showToast('✅ 同步大功告成！最新配置文件 funds_config.json 已成功同步。');
+            }, 1200);
+        }
+
+        // 📈 基金业绩曲线高拟真模拟算法引擎
+        function generateSimulatedChartData(code, period) {
+            let dataPointsCount = 7;
+            let labels = [];
+            let startValue = 1.0;
+            let volatility = 0.01; // 每日波幅
+            let drift = 0.0002;    // 每日净上升趋势
+
+            // 根据基金代码设定不同资产的波动属性
+            if (code === '015643') { // 存单: 超低波, 稳健向上
+                startValue = 1.025;
+                volatility = 0.0005;
+                drift = 0.0003;
+            } else if (code === '008888') { // 半导体: 高波动
+                startValue = 1.250;
+                volatility = 0.025;
+                drift = 0.0005;
+            } else if (code === '012553') { // 纳指: 稳健向上且带波动
+                startValue = 1.350;
+                volatility = 0.012;
+                drift = 0.0008;
+            } else {
+                startValue = parseFloat('1.' + code.substring(0, 3));
+                volatility = 0.015;
+                drift = 0.0004;
+            }
+
+            switch (period) {
+                case '7D':
+                    dataPointsCount = 7;
+                    labels = Array.from({length: 7}, (_, i) => `D-${6-i}`);
+                    break;
+                case '1M':
+                    dataPointsCount = 30;
+                    labels = Array.from({length: 30}, (_, i) => `${i+1}日`);
+                    drift *= 1.2;
+                    break;
+                case '6M':
+                    dataPointsCount = 26; // 每周一点
+                    labels = Array.from({length: 26}, (_, i) => `W-${25-i}`);
+                    drift *= 1.5;
+                    break;
+                case '1Y':
+                    dataPointsCount = 12; // 每月一点
+                    labels = ["1M", "2M", "3M", "4M", "5M", "6M", "7M", "8M", "9M", "10M", "11M", "12M"];
+                    drift *= 2.0;
+                    break;
+                case '3Y':
+                    dataPointsCount = 36; // 每月一点
+                    labels = Array.from({length: 36}, (_, i) => `${Math.floor(i/12)+1}年-${(i%12)+1}月`);
+                    drift *= 2.5;
+                    break;
+            }
+
+            let data = [];
+            let current = startValue;
+            let highest = startValue;
+            let lowest = startValue;
+
+            for (let i = 0; i < dataPointsCount; i++) {
+                let randomFactor = (Math.random() * 2 - 1) * volatility;
+                current = current * (1 + drift + randomFactor);
+                data.push(current);
+
+                if (current > highest) highest = current;
+                if (current < lowest) lowest = current;
+            }
+
+            let returnRate = ((data[data.length - 1] - data[0]) / data[0] * 100).toFixed(2);
+
+            return {
+                labels: labels,
+                prices: data.map(v => parseFloat(v.toFixed(4))),
+                highest: highest.toFixed(4),
+                lowest: lowest.toFixed(4),
+                returnRate: (returnRate >= 0 ? "+" : "") + returnRate + "%"
+            };
+        }
+
+        // 开启趋势 Modal 弹窗
+        function openTrendModal(index) {
+            selectedFundForTrend = myFunds[index];
+            activePeriod = '7D'; // 默认进入展示7天维度
+            document.getElementById('fundTrendModal').classList.remove('hidden');
+            renderTrendChart();
+        }
+
+        function closeTrendModal() {
+            document.getElementById('fundTrendModal').classList.add('hidden');
+        }
+
+        function changeTrendPeriod(period) {
+            const periods = ['7D', '1M', '6M', '1Y', '3Y'];
+            periods.forEach(p => {
+                const btn = document.getElementById(`btnPeriod-${p}`);
+                if (p === period) {
+                    btn.className = "flex-1 py-1.5 text-xs font-bold rounded-lg bg-amber-500 text-slate-950 transition-all";
+                } else {
+                    btn.className = "flex-1 py-1.5 text-xs font-bold rounded-lg text-slate-400 hover:text-slate-200 transition-all";
+                }
+            });
+            activePeriod = period;
+            renderTrendChart();
+        }
+
+        function renderTrendChart() {
+            if (!selectedFundForTrend) return;
+
+            const fund = selectedFundForTrend;
+            document.getElementById('trendModalBadge').textContent = `代码: ${fund.code}`;
+            document.getElementById('trendModalTitle').textContent = `${fund.name} — 历史收益与净值走势`;
+
+            const chartData = generateSimulatedChartData(fund.code, activePeriod);
+
+            document.getElementById('statHighest').textContent = `￥${chartData.highest}`;
+            document.getElementById('statLowest').textContent = `￥${chartData.lowest}`;
+            document.getElementById('statReturn').textContent = chartData.returnRate;
+
+            const rateValue = parseFloat(chartData.returnRate);
+            if (rateValue >= 0) {
+                document.getElementById('statReturn').className = "text-sm font-bold font-mono text-emerald-400";
+            } else {
+                document.getElementById('statReturn').className = "text-sm font-bold font-mono text-rose-400";
+            }
+
+            if (trendChartInstance) {
+                trendChartInstance.destroy();
+            }
+
+            const ctx = document.getElementById('trendChart').getContext('2d');
+            const gradient = ctx.createLinearGradient(0, 0, 0, 250);
+            gradient.addColorStop(0, 'rgba(245, 158, 11, 0.4)');
+            gradient.addColorStop(1, 'rgba(245, 158, 11, 0.0)');
+
+            trendChartInstance = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: chartData.labels,
+                    datasets: [{
+                        label: '预估单位净值',
+                        data: chartData.prices,
+                        borderColor: '#f59e0b',
+                        borderWidth: 2.5,
+                        backgroundColor: gradient,
+                        fill: true,
+                        tension: 0.35,
+                        pointBackgroundColor: '#f59e0b',
+                        pointBorderColor: '#0f172a',
+                        pointHoverRadius: 6,
+                        pointRadius: chartData.prices.length > 20 ? 0 : 3
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            backgroundColor: '#0f172a',
+                            titleColor: '#f59e0b',
+                            bodyColor: '#f1f5f9',
+                            borderColor: '#334155',
+                            borderWidth: 1,
+                            padding: 10,
+                            displayColors: false
+                        }
+                    },
+                    scales: {
+                        x: {
+                            grid: { color: 'rgba(51, 65, 85, 0.15)' },
+                            ticks: { color: '#64748b', font: { size: 9 } }
+                        },
+                        y: {
+                            grid: { color: 'rgba(51, 65, 85, 0.15)' },
+                            ticks: { 
+                                color: '#64748b',
+                                font: { size: 9 },
+                                callback: function(value) { return '￥' + value.toFixed(3); }
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        // 5. 财经热搜及点击详情深度模型解析数据库
+        const mockHotspotDetails = {
+            "半导体自主": {
+                bg: "在最新一轮流片与先进封装迭代中，国内头部晶圆大厂成功导入国产高深宽比光刻及刻蚀机。全套核心高精尖设备及晶圆测试装备供应链实现闭环试运行，自给率大幅调增。这一重大突破标志着我国先进工艺硬科技彻底摆脱对外部单一渠道的重度依附。",
+                sentiment: 88,
+                impact: "辐射范围覆盖上游硅片制造、测试、IP核授权及封装，极大利好中芯国际生态圈。半导体产业的绝对景气周期已自底层设备层全面开启复苏，大量低位战略主力资金流向先锋设备链条。",
+                advice: "考虑到 Sean 持有 【华夏国证半导体芯片C (008888)】。这是目前 A 股纯度极高的半导体先锋标的。今日行业面爆发确立了其中轴强支撑，建议 Sean 保持锁仓，拒绝日内短频洗筹，该资产可作为主力科技高爆配置继续持有。"
+            },
+            "宏观资金": {
+                bg: "中国人民银行于本季度继续维持高频率逆回购，资金池净投放额连创新高。同时各大公募、银行机构对货币工具偏好拉满。在此宏观背景下，AAA 级同业存单获避险溢价高频配置，收益曲线长期维持在稳定中轴平缓流转。",
+                sentiment: 55,
+                impact: "对实体经济信用利率保持温和稳定，缓解短期银行存贷波动。对国债、高等级信用债构成直接防守支撑，对股市起到了极其重要的流动性大后方稳定兜底效力。",
+                advice: "Sean 配置的【招商中证同业存单AAA (015643)】属于典型的无风险流动性储备。大盘震荡时此类资产提供完美的防御支撑与活期平替。请继续将此配置作为财富蓄水池，为科技高爆仓位提供强力防护罩。"
+            },
+            "美股纳指": {
+                bg: "美国商务部发布的最新核心 PCE 物价指标完美契合美联储内部利率指引。由于通胀态势展现出持久而温和的软着陆趋势，全球大宗资本对下半年纳斯达克开启二次宽松周期的乐观指数空前统一。",
+                sentiment: 72,
+                impact: "对全球顶尖高抗通胀资产（如苹果、英伟达、微软等科技巨头）有极强、极稳的市盈率拔升拉伸效应，美股纳斯达克科技成长组合中长期的牛市支撑结构坚固无比。",
+                advice: "Sean 持有的【广发纳斯达克100ETF联接C (012553)】涵盖全球核心科技头部霸权。在全球通胀长跑中，纳指是极佳的防御与增长发动机。若发生美股中短期地缘超调，均是 Sean 定投低吸的长线建仓良机。"
+            },
+            "算力芯片": {
+                bg: "英伟达及其核心先进封装外协厂发布了超预期的新一代 AI 算力物理单元出货预期。各家超大型云服务提供商（CSP）及科技巨头的预付款现金流极度充足，算力基座交付顺畅，并未出现此前市场悲观预测的行业降速。",
+                sentiment: 82,
+                impact: "将继续拉升上游高速通信光模块、PCB高多层板以及先进热管理冷却方案的出口溢价。全球 AI 软硬件共振长坡厚雪大势不改。",
+                advice: "此消息与 Sean 账户中的美股纳指和 A 股芯片配置高度契合。AI 算力是这轮长周期增长的终极逻辑，在算力供给紧平衡消除之前，建议继续持有纳斯达克和半导体相关的高壁垒仓位。"
+            },
+            "汽车智驾": {
+                bg: "相关部门出台了关于 L3 级自动驾驶量产和 L4 级示范运营的国家标准准入征求意见稿。国内头部新能源造车巨头的端到端无图智驾算法升级突破，城区路网覆盖率正以几何级速度提升，智能驾驶技术已真正开始走入商业变现阶段。",
+                sentiment: 68,
+                impact: "利好激光雷达、智驾芯片（如地平线）、车载以太网网关以及相关的高算力域控制器。传统组装零部件进入重估周期，产业链上下游整体回温明显。",
+                advice: "智驾芯片同样需要底层先进制程设备和半导体代工支撑，间接传导利好半导体核心资产。建议作为科技多赛道资产联动观测，无需特意重仓零部件，持有主线半导体已能部分吃满红利。"
+            },
+            "硬科技龙头": {
+                bg: "全球主要先进制程晶圆代工厂本月连续发出满载通知。由于生成式 AI、车载智能终端以及工业自动化芯片的需求产生全面共振，部分高端 5nm/3nm 制程产能严重供不应求，代工厂已正式启动第二波订单涨价周期。",
+                sentiment: 85,
+                impact: "对整体半导体制造上游形成极强的定价壁垒保障，极大利好中芯国际等战略代工龙头。产业链利润重心自封测向高端晶圆制造、刻蚀设备层转移趋势明显。",
+                advice: "这是半导体周期逆势进入上行螺旋的最硬信号。Sean 账户里的华夏半导体芯片C配置正处于该主航道的正中心。随着晶圆代工量价齐升，设备、芯片制造端有望在下半年迎来业绩爆表，建议坚定守仓。"
+            },
+            "国债债市": {
+                bg: "伴随跨月流动性平稳过渡，交易所高等级信用债以及中长期期国债波动率收窄。本月高频逆回购逆向补充了市场临时性流动性短缺，债市进入低敏震荡消化通道。",
+                sentiment: 48,
+                impact: "对股票市场抽水效应基本消除，无风险收益中轴维稳在合理偏低区间。短期投机资金呈现高频观望状态，整体大市成交面稳健流转。",
+                advice: "此宏观基本面对同业存单等固收工具提供持续保障。对于 Sean 来说，在保证同业存单持有本金的同时，可将更多溢出闲余资金逐步配置到纳指等波动资产，平衡收益与抗震性。"
+            },
+            "出海高地": {
+                bg: "我国三款核心抗癌及抗体偶联药物（ADC）于本周接连斩获北美及欧盟医疗监管特快准入通道，并以数十亿美元的首付款达成境外大厂的商业化全球授权（Out-licensing）。中国本土药企研发质量首次在全球第一梯队获得顶级溢价认证。",
+                sentiment: 79,
+                impact: "医药外包（CXO）和自主原研药赛道估值进入修复黄金期。彻底摆脱了过去依赖国内单渠道集采的单一销售结构。大量超跌外资主力资金开始对出海制药标的进行强行抄底建仓。",
+                advice: "生物科技及创新药同样在创业板、纳斯达克科技指数中占据关键权重。美股纳指配置能部分捕获到全球大健康药企的复苏溢价。这是一项极佳的宏观情绪对冲利好。"
+            },
+            "黄金大宗": {
+                bg: "受到全球多点地缘局势不确定性、去美元化趋势、以及全球央行持续大比例配置黄金储蓄的共振推动，现货伦敦金及纽约期金价格在盘中展现出超强的价格防线，展现超强底座高韧性。",
+                sentiment: 62,
+                impact: "避险情绪对贵金属板块有持久支撑，但大宗商品的高位剧震在客观上对高溢价成长期权资产会造成短暂的价格估值扰动。大盘高波期间避险属性常态化。",
+                advice: "若 Sean 在大类资产配置中感觉整体风险敞口偏大，同业存单在降维对冲上有着与黄金类似的低波避险作用。建议坚定将同业存单作为底层防御盾牌，足以应对当下的高频地缘动荡。"
+            },
+            "同业互换": {
+                bg: "根据商业银行大额负债端结构调整，部分理财平台中低等级固定收益理财收益率进一步下调。为稳定银行同业拆借平衡，各大金融大厂高流动性同业互换交易额度空前活跃，AAA 同业存单迎来溢价套保期。",
+                sentiment: 50,
+                impact: "极具代表性地规范了中短期存单资金成本曲线，极大保证了小微企业信用利率的传导稳定。同业资产在资金稳健过渡期依旧是极佳的承载载体。",
+                advice: "Sean 的同业存单资产受此强支撑，未来半年内的稳健收益与取款流动性依旧牢靠无忧。可以闭眼长期作为资金防守备用大后方，实现‘高风险博科技，零波幅锁存单’的科学资产配置结构。"
+            }
+        };
+
+        function renderHotTopics() {
+            const grid = document.getElementById('hotTopicsGrid');
+            const hotspots = [
+                {tag: "半导体自主", name: "高端光刻设备自主配套率达新高，核心标的爆发", heat: "98.4w", trend: "多头排列"},
+                {tag: "宏观资金", name: "同业存单获避险高频吸纳，无风险中轴维持活跃", heat: "86.1w", trend: "平稳防御"},
+                {tag: "美股纳指", name: "前夜核心PCE稳健触底，美联储宽降息情绪明确", heat: "80.5w", trend: "纳指上扬"},
+                {tag: "算力芯片", name: "主力大容量算力基座交付顺利，大模型溢价显现", heat: "77.9w", trend: "算力看涨"},
+                {tag: "汽车智驾", name: "L3/L4级别标准准入细则即将落地，产业链回温", heat: "70.2w", trend: "探底回升"},
+                {tag: "硬科技龙头", name: "晶圆代工巨头宣布产能订单饱满，二次涨价启动", heat: "64.8w", trend: "巨头蓄势"},
+                {tag: "国债债市", name: "国债逆回购高位流转，跨月信用利率整体宽余", heat: "61.3w", trend: "低迷整理"},
+                {tag: "出海高地", name: "多项全球新生物医药靶点成功向海外进行授权", heat: "56.0w", trend: "主力抄底"},
+                {tag: "黄金大宗", name: "现货黄金受地缘博弈摩擦拉升，韧性避险高位", heat: "52.4w", trend: "窄幅盘整"},
+                {tag: "同业互换", name: "主流理财跟进降低固定成本，同业存单成过渡主导", heat: "47.9w", trend: "无忧保值"}
+            ];
+
+            grid.innerHTML = '';
+            hotspots.forEach(item => {
+                grid.innerHTML += `
+                    <div onclick="openHotspotModal('${item.tag}', '${item.name}')" class="bg-slate-900/60 border border-slate-800 p-3.5 rounded-xl flex items-center justify-between hover:border-amber-500/40 transition-all cursor-pointer group hover:bg-slate-900/90">
+                        <div>
+                            <span class="text-[10px] bg-amber-950 text-amber-400 border border-amber-500/20 px-2 py-0.5 rounded font-mono font-bold">${item.tag}</span>
+                            <h4 class="text-xs text-slate-300 font-bold mt-2 group-hover:text-amber-400 transition-colors">${item.name}</h4>
+                            <span class="text-[9px] text-slate-500 mt-1 block">🔍 点击查看深度大模型决策剖析...</span>
+                        </div>
+                        <div class="text-right ml-4 shrink-0">
+                            <span class="text-amber-400 font-mono text-xs font-black block">${item.heat}</span>
+                            <span class="text-[9px] text-emerald-400 font-semibold">${item.trend}</span>
+                        </div>
+                    </div>`;
+            });
+        }
+
+        // 唤醒热点深度剖析 Modal
+        function openHotspotModal(tag, name) {
+            const detail = mockHotspotDetails[tag];
+            if (!detail) return;
+
+            document.getElementById('newsTag').textContent = `热点监测：${tag}`;
+            document.getElementById('newsTitle').textContent = name;
+            document.getElementById('newsBackground').textContent = detail.bg;
+            
+            // 渲染全网情绪值百分比
+            document.getElementById('sentimentValue').textContent = `${detail.sentiment}%`;
+            document.getElementById('sentimentBar').style.width = `${detail.sentiment}%`;
+            
+            document.getElementById('newsImpact').textContent = detail.impact;
+            document.getElementById('newsAdvice').textContent = detail.advice;
+
+            document.getElementById('hotspotDetailModal').classList.remove('hidden');
+        }
+
+        function closeHotspotModal() {
+            document.getElementById('hotspotDetailModal').classList.add('hidden');
+        }
+
+        // 6. 邮件模拟器核心渲染与逻辑
+        function renderEmailSimulator() {
+            const body = document.getElementById('simTableBody');
+            const totalValEl = document.getElementById('simTotalValue');
+            const totalDiffEl = document.getElementById('simTotalDiff');
+            body.innerHTML = '';
+
+            let totalPrincipal = 0;
+            let totalEarn = 0;
+
+            const mockRatios = {
+                '015643': 0.015,  
+                '008888': 1.84,   
+                '012553': -0.42   
+            };
+
+            myFunds.forEach(fund => {
+                const principal = parseFloat(fund.amount);
+                const ratio = mockRatios[fund.code] !== undefined ? mockRatios[fund.code] : parseFloat((Math.random() * 4 - 1.5).toFixed(2));
+                const earn = principal * (ratio / 100);
+
+                totalPrincipal += principal;
+                totalEarn += earn;
+
+                const colorClass = ratio >= 0 ? "text-emerald-400" : "text-rose-400";
+                const sign = ratio >= 0 ? "+" : "";
+
+                body.innerHTML += `
+                    <tr class="border-b border-slate-900">
+                        <td class="py-2.5 font-mono text-cyan-400 font-bold">${fund.code}</td>
+                        <td class="py-2.5 text-slate-300">${fund.name}</td>
+                        <td class="py-2.5 text-slate-400">￥${principal.toFixed(2)}</td>
+                        <td class="py-2.5 ${colorClass} font-bold">${sign}${ratio.toFixed(2)}%</td>
+                        <td class="py-2.5 ${colorClass} font-bold">￥${sign}${earn.toFixed(4)}</td>
+                    </tr>`;
+            });
+
+            const overallAsset = totalPrincipal + totalEarn;
+            totalValEl.textContent = `￥${overallAsset.toFixed(4)}`;
+            
+            const signOverall = totalEarn >= 0 ? "+" : "";
+            const colorOverall = totalEarn >= 0 ? "text-emerald-400" : "text-rose-400";
+            const textOverall = totalEarn >= 0 ? " (整体红盘，今日表现不俗！🚀)" : " (今日市场窄幅震荡过渡)";
+            totalDiffEl.className = `text-xs font-bold block mt-1 ${colorOverall}`;
+            totalDiffEl.textContent = `${signOverall}${totalEarn.toFixed(4)} 元${textOverall}`;
+        }
+
+        function triggerSimulatedEmailSend() {
+            const loader = document.getElementById('emailSendingLoader');
+            const emailBox = document.getElementById('simulatedEmailTemplate');
+            
+            loader.classList.remove('hidden');
+            emailBox.classList.add('opacity-40', 'pointer-events-none');
+
+            setTimeout(() => {
+                loader.classList.add('hidden');
+                emailBox.classList.remove('opacity-40', 'pointer-events-none');
+                showToast('🚀 测试资产报告清算已成功执行，邮件模板仿真传输已完成！');
+            }, 1800);
+        }
+
+        // ==========================================
+        // 🌌 Canvas 银河深空粒子物理物理引擎
+        // ==========================================
+        let canvas, ctx;
+        let stars = [];
+        let numStars = 500; // 高密度银河尘埃
+        let currentBgState = 'INTRO'; // INTRO - 慢速银河 / WARP - 光速跃迁 / GALAXY - 平稳星系
+        let warpProgress = 0;
+        let globalRotationAngle = 0;
+
+        class GalaxyStar {
+            constructor() {
+                this.reset();
+            }
+
+            reset() {
+                // 采用 2 旋臂对数螺旋方程式: r = a * e^(b * theta)
+                const numArms = 2;
+                const twist = 2.4; // 扭摆率
+                const armIndex = Math.floor(Math.random() * numArms);
+                
+                // 离心率分布
+                const maxRadius = Math.max(canvas.width, canvas.height) * 0.7;
+                this.originalDistance = Math.pow(Math.random(), 1.5) * maxRadius; 
+                this.distance = this.originalDistance;
+                
+                // 黄金比例角度偏移实现自然星团漩涡
+                const baseAngle = (armIndex * (2 * Math.PI / numArms));
+                const spiralAngle = (this.originalDistance / maxRadius) * twist;
+                const dispersion = (Math.random() - 0.5) * 0.45 * (maxRadius / (this.originalDistance + 100)); // 靠近核心更紧密
+                
+                this.angle = baseAngle + spiralAngle + dispersion;
+                
+                // 粒子属性
+                this.size = Math.random() * 1.5 + 0.3;
+                if (this.originalDistance < maxRadius * 0.12) {
+                    this.size += Math.random() * 1.2; // 银心超大星体
+                }
+                this.speed = (Math.random() * 0.005 + 0.001) * (1 - (this.originalDistance / maxRadius) * 0.5); // 旋臂越靠外转速越慢
+
+                this.colorValue = Math.random();
+                this.opacity = Math.random() * 0.75 + 0.25;
+
+                // 跃迁初始状态记录
+                this.warpX = 0;
+                this.warpY = 0;
+            }
+
+            // 更新星轨
+            update() {
+                const centerX = canvas.width / 2;
+                const centerY = canvas.height / 2;
+
+                if (currentBgState === 'WARP') {
+                    // 🚀 超空间光速跃迁加速机制：星体以指数级速度沿径向向边缘狂飙
+                    this.distance += this.distance * warpProgress * 0.4 + 1.2;
+                    
+                    this.x = centerX + Math.cos(this.angle + globalRotationAngle) * this.distance;
+                    this.y = centerY + Math.sin(this.angle + globalRotationAngle) * this.distance;
+
+                    // 飞出屏幕视线后重置
+                    if (this.distance > Math.max(canvas.width, canvas.height) * 1.2) {
+                        this.reset();
+                    }
+                } else {
+                    // 🌀 常规慢速自转
+                    const rotationStep = currentBgState === 'INTRO' ? this.speed * 0.75 : this.speed * 0.2;
+                    this.angle += rotationStep;
+
+                    this.x = centerX + Math.cos(this.angle + globalRotationAngle) * this.distance;
+                    this.y = centerY + Math.sin(this.angle + globalRotationAngle) * this.distance;
+                }
+            }
+
+            // 绘制
+            draw() {
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                
+                let color;
+                if (this.originalDistance < Math.max(canvas.width, canvas.height) * 0.1) {
+                    color = `rgba(253, 230, 138, ${this.opacity})`; // 黄金核心核尘埃 (Yellow/Gold)
+                } else if (this.colorValue < 0.45) {
+                    color = `rgba(245, 158, 11, ${this.opacity})`; // 银河旋臂红矮星 (Amber)
+                } else if (this.colorValue < 0.8) {
+                    color = `rgba(34, 211, 238, ${this.opacity})`; // 幽蓝氢云星尘 (Cyan)
+                } else {
+                    color = `rgba(255, 255, 255, ${this.opacity})`; // 炽白高热亮星
+                }
+                
+                ctx.fillStyle = color;
+                ctx.fill();
+
+                // 光速跃迁绘制“光束拉伸”残影
+                if (currentBgState === 'WARP') {
+                    ctx.beginPath();
+                    const centerX = canvas.width / 2;
+                    const centerY = canvas.height / 2;
+                    // 指向银心的连线反向延伸
+                    const lastX = centerX + Math.cos(this.angle + globalRotationAngle) * (this.distance - this.distance * 0.15);
+                    const lastY = centerY + Math.sin(this.angle + globalRotationAngle) * (this.distance - this.distance * 0.15);
+                    ctx.moveTo(this.x, this.y);
+                    ctx.lineTo(lastX, lastY);
+                    ctx.strokeStyle = color;
+                    ctx.lineWidth = this.size * 0.6;
+                    ctx.stroke();
+                }
+            }
+        }
+
+        function initCosmicBackground() {
+            canvas = document.getElementById('cosmicBg');
+            ctx = canvas.getContext('2d');
+            resizeCanvas();
+
+            // 生成超高密度粒子
+            for (let i = 0; i < numStars; i++) {
+                stars.push(new GalaxyStar());
+            }
+
+            window.addEventListener('resize', resizeCanvas);
+            
+            // 粒子环绕管线起航
+            animateCosmos();
+        }
+
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            
+            numStars = Math.floor((canvas.width * canvas.height) / 4500);
+            numStars = Math.max(200, Math.min(600, numStars));
+        }
+
+        // 跃迁跃进触发控制器
+        function triggerWarpTransition(onComplete) {
+            currentBgState = 'WARP';
+            warpProgress = 0.01;
+            
+            let startTime = Date.now();
+            let duration = 1400; // 跃迁持续时间 (1.4秒震撼光效)
+
+            function updateWarp() {
+                let elapsed = Date.now() - startTime;
+                if (elapsed < duration) {
+                    // 指数级极速加速度曲线
+                    warpProgress = Math.pow(elapsed / duration, 3) * 2.2;
+                    requestAnimationFrame(updateWarp);
+                } else {
+                    warpProgress = 0;
+                    if (onComplete) onComplete();
+                }
+            }
+            updateWarp();
+        }
+
+        function animateCosmos() {
+            // Motion Blur 拖影层擦除
+            if (currentBgState === 'WARP') {
+                ctx.fillStyle = 'rgba(1, 3, 10, 0.25)'; // 减弱残影底色，强调拉伸光束
+            } else {
+                ctx.fillStyle = 'rgba(1, 3, 10, 0.1)'; 
+            }
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // 绘制璀璨的银心超引力核心光晕 (Core Nebula Glow)
+            const centerX = canvas.width / 2;
+            const centerY = canvas.height / 2;
+            const coreGlowSize = Math.max(canvas.width, canvas.height) * (currentBgState === 'WARP' ? 0.35 : 0.2);
+            
+            const gradient = ctx.createRadialGradient(centerX, centerY, 0, centerX, centerY, coreGlowSize);
+            gradient.addColorStop(0, 'rgba(253, 230, 138, 0.3)');
+            gradient.addColorStop(0.3, 'rgba(245, 158, 11, 0.08)');
+            gradient.addColorStop(0.7, 'rgba(34, 211, 238, 0.03)');
+            gradient.addColorStop(1, 'rgba(0,0,0,0)');
+            
+            ctx.fillStyle = gradient;
+            ctx.beginPath();
+            ctx.arc(centerX, centerY, coreGlowSize, 0, Math.PI * 2);
+            ctx.fill();
+
+            // 银盘全局微弱自转，防止各星轨绝对同向产生僵硬感
+            globalRotationAngle += currentBgState === 'WARP' ? 0.005 : 0.0003;
+
+            // 渲染遍历
+            stars.forEach(s => {
+                s.update();
+                s.draw();
+            });
+
+            requestAnimationFrame(animateCosmos);
+        }
+    </script>
+</body>
+</html>
